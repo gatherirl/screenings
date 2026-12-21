@@ -1,0 +1,163 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Split-screen embed example — Satellite Screenings</title>
+  <link rel="stylesheet" href="vendor/fonts.css" />
+  <style>
+    /* Example host page: homepage content on the left, the map iframe on the right.
+       Drag the gold divider to compress/expand the map, or press "Expand map".
+       "Show homepage" returns to the split view. */
+    :root {
+      --cream: #f8f2e2; --paper: #fdfaf1; --ink: #22302c; --muted: #5d6761;
+      --teal: #1a7a74; --teal-dark: #0f5f5a; --gold: #c49a45; --rule: #d9c48c;
+      --serif: "Cormorant Garamond", Georgia, "Times New Roman", serif;
+      --sans: "Inter", system-ui, -apple-system, "Segoe UI", sans-serif;
+    }
+    * { box-sizing: border-box; }
+    html, body { height: 100%; }
+    body {
+      margin: 0; height: 100vh; height: 100dvh; display: flex; flex-direction: column;
+      background: var(--cream); color: var(--ink); font-family: var(--sans); font-size: 16px; line-height: 1.55;
+      -webkit-font-smoothing: antialiased;
+    }
+    .topbar {
+      flex: none; display: flex; align-items: center; justify-content: space-between; gap: 1rem;
+      padding: .6rem 1.1rem; border-bottom: 1px solid var(--rule); background: var(--paper);
+    }
+    .brand { font-family: var(--serif); font-size: 1.3rem; font-weight: 600; white-space: nowrap; }
+    .brand span { font-family: var(--sans); font-size: .78rem; font-weight: 500; color: var(--muted); margin-left: .5rem; }
+    .toggle {
+      padding: .5rem 1rem; border: 1px solid var(--teal-dark); border-radius: 999px;
+      background: var(--teal); color: #fff; font: 700 .8rem var(--sans); cursor: pointer; white-space: nowrap;
+    }
+    .toggle:hover { background: var(--teal-dark); }
+    .toggle:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+
+    .split { position: relative; flex: 1; min-height: 0; display: flex; }
+    .home {
+      flex: 0 0 var(--home, 46%); min-width: 0; overflow: auto;
+      padding: 2.2rem 2.4rem 3rem; background: var(--paper); border-right: 1px solid var(--rule);
+    }
+    .home h1 { margin: 0 0 .5rem; font-family: var(--serif); font-weight: 600; font-size: clamp(1.9rem, 3.2vw, 2.8rem); line-height: 1.05; }
+    .home h1 em { color: var(--teal); font-style: normal; }
+    .home p { max-width: 46ch; color: #33403b; }
+    .home .placeholder { margin-top: 2rem; padding: .8rem 1rem; border: 1px dashed var(--rule); border-radius: 10px; font-size: .82rem; color: var(--muted); font-style: italic; }
+
+    .divider {
+      flex: 0 0 10px; cursor: col-resize; touch-action: none;
+      background: linear-gradient(90deg, transparent 3px, var(--rule) 3px, var(--rule) 7px, transparent 7px);
+    }
+    .divider:hover, .divider:focus-visible, .divider.dragging {
+      background: linear-gradient(90deg, transparent 2px, var(--gold) 2px, var(--gold) 8px, transparent 8px);
+      outline: none;
+    }
+    .map-pane { flex: 1 1 0; min-width: 0; position: relative; }
+    .map-pane iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; display: block; }
+
+    /* map takes the whole screen; homepage hidden */
+    .map-only .home { flex-basis: 0; padding: 0; border: 0; overflow: hidden; }
+    .map-only .divider { display: none; }
+
+    @media (max-width: 820px) {
+      .split { flex-direction: column; overflow: auto; }
+      .home { flex: none; overflow: visible; border-right: 0; border-bottom: 1px solid var(--rule); padding: 1.6rem 1.3rem 2rem; }
+      .divider { display: none; }
+      .map-pane { flex: none; height: 70vh; min-height: 420px; }
+      .toggle { display: none; }
+      .map-only .home { display: none; }
+      .map-only .map-pane { height: auto; flex: 1; }
+    }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">Satellite Screenings <span>Building Bolder Futures</span></div>
+    <button type="button" class="toggle" id="toggleMap" aria-pressed="false">Expand map</button>
+  </header>
+
+  <div class="split" id="split">
+    <section class="home" id="home" aria-label="Homepage content">
+      <h1>Building <em>Satellite Screenings</em>, January 2027</h1>
+      <p>This panel stands in for the Satellite Screenings homepage. On the right, the map lists the 16 Sundance 2027 venues in gold and lets anyone add a screening, dialogue, or public art in teal.</p>
+      <p>Drag the gold divider between the two panels to give the map more or less room, or press <strong>Expand map</strong> to see the map full screen. The map re-fits itself to the space it has until you start moving it yourself.</p>
+      <p>When the screen is narrow (under 820px), the layout stacks: homepage first, then the map at 70% of the screen height.</p>
+      <p class="placeholder">Placeholder copy — replace this panel with A Bolder Vision's real homepage content.</p>
+    </section>
+
+    <div class="divider" id="divider" role="separator" aria-orientation="vertical" aria-label="Drag to resize the map" aria-valuemin="12" aria-valuemax="80" tabindex="0"></div>
+
+    <section class="map-pane" id="mapPane" aria-label="Satellite Screenings map">
+      <iframe id="mapFrame" src="./" title="Satellite Screenings — Building Bolder Futures map" loading="lazy"></iframe>
+    </section>
+  </div>
+
+  <script>
+    (function () {
+      "use strict";
+      var split = document.getElementById("split");
+      var divider = document.getElementById("divider");
+      var toggle = document.getElementById("toggleMap");
+      var DEFAULT_HOME = 46;   // % of width for the homepage
+      var MIN_HOME = 12, MAX_HOME = 80;
+      var lastHome = DEFAULT_HOME;
+      var dragging = false;
+
+      function clamp(v, lo, hi) { return Math.max(lo, Math.min(hi, v)); }
+
+      function setHomePct(pct) {
+        pct = clamp(pct, MIN_HOME, MAX_HOME);
+        lastHome = pct;
+        split.style.setProperty("--home", pct + "%");
+        divider.setAttribute("aria-valuenow", String(Math.round(pct)));
+      }
+
+      function setExpanded(expanded) {
+        document.body.classList.toggle("map-only", expanded);
+        toggle.setAttribute("aria-pressed", expanded ? "true" : "false");
+        toggle.textContent = expanded ? "Show homepage" : "Expand map";
+        if (!expanded) setHomePct(lastHome);
+      }
+
+      toggle.addEventListener("click", function () {
+        setExpanded(!document.body.classList.contains("map-only"));
+      });
+
+      function pctFromEvent(ev) {
+        var rect = split.getBoundingClientRect();
+        return ((ev.clientX - rect.left) / rect.width) * 100;
+      }
+
+      divider.addEventListener("pointerdown", function (ev) {
+        dragging = true;
+        divider.classList.add("dragging");
+        if (divider.setPointerCapture) { try { divider.setPointerCapture(ev.pointerId); } catch (e) {} }
+        ev.preventDefault();
+      });
+      window.addEventListener("pointermove", function (ev) {
+        if (!dragging) return;
+        if (document.body.classList.contains("map-only")) setExpanded(false);
+        setHomePct(pctFromEvent(ev));
+      });
+      function stopDrag() {
+        if (!dragging) return;
+        dragging = false;
+        divider.classList.remove("dragging");
+      }
+      window.addEventListener("pointerup", stopDrag);
+      window.addEventListener("pointercancel", stopDrag);
+
+      divider.addEventListener("keydown", function (ev) {
+        if (ev.key !== "ArrowLeft" && ev.key !== "ArrowRight") return;
+        ev.preventDefault();
+        if (document.body.classList.contains("map-only")) setExpanded(false);
+        var current = parseFloat(split.style.getPropertyValue("--home")) || lastHome;
+        setHomePct(current + (ev.key === "ArrowLeft" ? 3 : -3));
+      });
+
+      setHomePct(DEFAULT_HOME);
+    })();
+  </script>
+</body>
+</html>
