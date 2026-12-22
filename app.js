@@ -27,6 +27,7 @@
 
   const STORAGE_KEY = "satellite-screenings:events:v1";
   const ARTIFACT_STORAGE_KEY = "satellite-screenings:artifacts:v1";
+  const KEYS_STORAGE_KEY = "satellite-screenings:manage-keys:v1";
   const API_URL = "/api/events";
   const API_ARTIFACTS = "/api/artifacts";
   const LIVE_REFRESH_MS = 15000;
@@ -40,21 +41,23 @@
   };
   const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
   const DAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
-  const DEFAULT_HINT = "Type an address and press Find, or press Pick on map to drop the pin yourself.";
+  const DEFAULT_HINT = "Enter a place name or an address \u2014 at least one is required. A venue name's street address is filled in for you.";
 
   const state = {
     events: [],
     artifacts: [], // "what bolder future is emerging" items shared from community events
     artifactsByEvent: new Map(), // eventId -> [artifact]
+    localEventIds: new Set(), // events that exist only in this browser's storage
+    localArtifactIds: new Set(), // artifacts that exist only in this browser's storage
     filters: { venues: true, community: true },
     venueMarkers: [], // [{ n, marker }]
     eventMarkers: new Map(), // id -> { marker, event }
     openEventId: null, // popup currently open, so live refreshes can reopen it
-    picked: null, // { lng, lat } from geocoder or map click
-    pickMode: false,
+    picked: null, // { lng, lat } found by the address / place search
     tempPin: null,
     map: null,
     mapReady: false,
+    pendingManageTarget: "", // edit-link id waiting for the map to finish loading
     autoFit: true, // keep the venue overview fitted to the frame until the visitor explores
     live: false, // true when the API answered
     liveTimer: null,
@@ -108,6 +111,121 @@
       typeof a.eventId === "string" && a.eventId.length > 0 &&
       Object.prototype.hasOwnProperty.call(ARTIFACT_KINDS, a.kind) &&
       ((typeof a.text === "string" && a.text.length > 0) || a.hasImage === true || (typeof a.image === "string" && a.image.length > 0));
+  }
+
+  /* ----------------------------------------------- who added this? (edit keys) */
+
+  // When someone adds an event or a "what's emerging" item, this browser keeps a
+  // private manage key for it. The server stores the key but never sends it back,
+  // so only this browser can later edit or delete what it added.
+  function newManageKey() {
+    if (window.crypto && typeof window.crypto.getRandomValues === "function") {
+      const bytes = new Uint8Array(16);
+      window.crypto.getRandomValues(bytes);
+      return Array.from(bytes, function (b) { return b.toString(16).padStart(2, "0"); }).join("");
+    }
+    return "key-" + Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 12);
+  }
+
+  function readKeys() {
+    try {
+      const raw = window.localStorage.getItem(KEYS_STORAGE_KEY);
+      const obj = raw ? JSON.parse(raw) : {};
+      return (obj && typeof obj === "object") ? obj : {};
+    } catch (err) {
+      return {};
+    }
+  }
+
+  function writeKeys(keys) {
+    try {
+      window.localStorage.setItem(KEYS_STORAGE_KEY, JSON.stringify(keys));
+    } catch (err) {
+      /* storage unavailable */
+    }
+  }
+
+  function rememberKey(id, key) {
+    if (!id || !key) return;
+    const keys = readKeys();
+    keys[id] = key;
+    writeKeys(keys);
+  }
+
+  function forgetKey(id) {
+    const keys = readKeys();
+    delete keys[id];
+    writeKeys(keys);
+  }
+
+  function keyFor(id) {
+    return readKeys()[id] || "";
+  }
+
+  // A secret link that lets the creator manage an addition from another device.
+  // The key sits after the # so it is never sent to the server or in referrers.
+  function manageLinkFor(id) {
+    const key = keyFor(id);
+    if (!key) return "";
+    const loc = window.location || {};
+    return (loc.origin || "") + (loc.pathname || "/") + "#manage=" + encodeURIComponent(id + "~" + key);
+  }
+
+  function copyManageLink(id) {
+    const link = manageLinkFor(id);
+    if (!link) return;
+    if (window.navigator && window.navigator.clipboard && typeof window.navigator.clipboard.writeText === "function") {
+      window.navigator.clipboard.writeText(link).then(function () {
+        toast("Edit link copied \u2014 open it on another device to edit or delete this.");
+      }, function () {
+        if (typeof window.prompt === "function") window.prompt("Copy this edit link:", link);
+      });
+    } else if (typeof window.prompt === "function") {
+      window.prompt("Copy this edit link:", link);
+    }
+  }
+
+  // Reads #manage=<id>~<key> from the address bar, remembers the key in this
+  // browser, and cleans the secret out of the URL. Returns the id to open.
+  function consumeManageLink() {
+    const loc = window.location || {};
+    const hash = loc.hash || "";
+    const m = /[#&]manage=([^&]+)/.exec(hash);
+    if (!m) return "";
+    let token = "";
+    try { token = decodeURIComponent(m[1]); } catch (err) { token = ""; }
+    const at = token.indexOf("~");
+    if (at === -1) return "";
+    const id = token.slice(0, at);
+    const key = token.slice(at + 1);
+    if (!id || !/^[A-Za-z0-9_-]{8,80}$/.test(key)) return "";
+    rememberKey(id, key);
+    try {
+      if (window.history && typeof window.history.replaceState === "function") {
+        window.history.replaceState(null, "", (loc.pathname || "/") + (loc.search || ""));
+      }
+    } catch (err) {
+      /* ignore */
+    }
+    return id;
+  }
+
+  // You can manage an item if this browser holds its key, or if it only exists
+  // in this browser (local-only additions are always yours to change).
+  function canManageEvent(id) {
+    return !!keyFor(id) || state.localEventIds.has(id);
+  }
+
+  function canManageArtifact(id) {
+    return !!keyFor(id) || state.localArtifactIds.has(id);
+  }
+
+  function eventById(id) {
+    return state.events.find(function (x) { return x.id === id; }) || null;
+  }
+
+  function artifactById(id) {
+    return state.artifacts.find(function (a) { return a.id === id; }) || null;
   }
 
   function formatWhen(date, time) {
@@ -265,6 +383,18 @@
         '<button type="button" class="popup-add-artifact" data-add-artifact="' + escapeHtml(ev.id) + '">+ Share what\'s emerging</button>' +
       "</div>"
     );
+
+    if (canManageEvent(ev.id)) {
+      parts.push(
+        '<div class="popup-manage">' +
+          '<button type="button" class="popup-manage-btn" data-edit-event="' + escapeHtml(ev.id) + '">Edit event</button>' +
+          '<button type="button" class="popup-manage-btn" data-delete-event="' + escapeHtml(ev.id) + '">Delete event</button>' +
+          (keyFor(ev.id) && !state.localEventIds.has(ev.id)
+            ? '<button type="button" class="popup-manage-btn" data-copy-manage="' + escapeHtml(ev.id) + '">Copy edit link</button>'
+            : "") +
+        "</div>"
+      );
+    }
     return parts.join("");
   }
 
@@ -286,6 +416,15 @@
         (url ? ' <a class="popup-link" href="' + escapeHtml(url) + '" target="_blank" rel="noopener noreferrer">View</a>' : "") +
         (img
           ? '<a class="artifact-img-link" href="' + escapeHtml(img) + '" target="_blank" rel="noopener noreferrer"><img class="artifact-img" src="' + escapeHtml(img) + '" alt="Image shared from this event" loading="lazy" /></a>'
+          : "") +
+        (canManageArtifact(a.id)
+          ? '<span class="artifact-manage">' +
+              '<button type="button" class="artifact-link-btn" data-edit-artifact="' + escapeHtml(a.id) + '">Edit</button>' +
+              '<button type="button" class="artifact-link-btn" data-delete-artifact="' + escapeHtml(a.id) + '">Remove</button>' +
+              (keyFor(a.id) && !state.localArtifactIds.has(a.id)
+                ? '<button type="button" class="artifact-link-btn" data-copy-manage="' + escapeHtml(a.id) + '">Copy edit link</button>'
+                : "") +
+            "</span>"
           : "") +
       "</li>"
     );
@@ -382,18 +521,37 @@
     }
   }
 
+  function updateLocalEvent(ev) {
+    try {
+      const list = readLocal().map(function (x) { return x.id === ev.id ? ev : x; });
+      window.localStorage.setItem(STORAGE_KEY, JSON.stringify(list));
+    } catch (err) {
+      /* storage unavailable */
+    }
+  }
+
+  function removeLocalEvent(id) {
+    try {
+      const list = readLocal().filter(function (x) { return x.id !== id; });
+      window.localStorage.setItem(STORAGE_KEY, JSON.stringify(list));
+    } catch (err) {
+      /* storage unavailable */
+    }
+  }
+
   function upsertEvent(ev) {
     const idx = state.events.findIndex(function (x) { return x.id === ev.id; });
     if (idx === -1) state.events.push(ev);
     else state.events[idx] = ev;
   }
 
-  async function persistEvent(ev) {
+  async function persistEvent(ev, manageKey) {
+    const payload = Object.assign({}, ev, { manageKey: manageKey });
     try {
       const res = await fetch(API_URL, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(ev)
+        body: JSON.stringify(payload)
       });
       if (res.ok) {
         const saved = await res.json().catch(function () { return null; });
@@ -403,7 +561,71 @@
       /* static preview, offline, or no function deployed */
     }
     saveLocal(ev);
+    state.localEventIds.add(ev.id);
     return { event: ev, remote: false };
+  }
+
+  async function persistEventEdit(id, fields) {
+    const key = keyFor(id);
+    const isLocal = state.localEventIds.has(id);
+    if (key) {
+      try {
+        const res = await fetch(API_URL + "?id=" + encodeURIComponent(id), {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json", "x-manage-key": key },
+          body: JSON.stringify(fields)
+        });
+        if (res.ok) {
+          const saved = await res.json().catch(function () { return null; });
+          const current = eventById(id) || {};
+          const event = (saved && saved.id) ? saved : Object.assign({}, current, fields);
+          if (isLocal) updateLocalEvent(event);
+          return { ok: true, event: event, remote: true };
+        }
+        if (!isLocal) {
+          return { ok: false, message: "Couldn't save changes \u2014 this event can only be edited from the browser that added it." };
+        }
+      } catch (err) {
+        if (!isLocal) return { ok: false, message: "Couldn't save changes right now. Please try again." };
+      }
+    }
+    if (!isLocal) return { ok: false, message: "You can only edit an event from the browser that added it." };
+    const current = eventById(id);
+    if (!current) return { ok: false, message: "That event is no longer on the map." };
+    const event = Object.assign({}, current, fields, { updatedAt: new Date().toISOString() });
+    updateLocalEvent(event);
+    return { ok: true, event: event, remote: false };
+  }
+
+  async function deleteEventById(id) {
+    const ev = eventById(id);
+    if (!ev || !canManageEvent(id)) return;
+    if (typeof window.confirm === "function" && !window.confirm("Delete \"" + ev.title + "\" from the map? This can't be undone.")) return;
+    const key = keyFor(id);
+    const isLocal = state.localEventIds.has(id);
+    let remoteOk = false;
+    if (key) {
+      try {
+        const res = await fetch(API_URL + "?id=" + encodeURIComponent(id), {
+          method: "DELETE",
+          headers: { "x-manage-key": key }
+        });
+        if (res.ok || res.status === 404) remoteOk = true;
+      } catch (err) {
+        /* offline */
+      }
+    }
+    if (!remoteOk && !isLocal) {
+      toast("Couldn't delete that right now. Please try again.");
+      return;
+    }
+    removeLocalEvent(id);
+    state.localEventIds.delete(id);
+    forgetKey(id);
+    state.events = state.events.filter(function (x) { return x.id !== id; });
+    if (state.openEventId === id) state.openEventId = null;
+    renderEventMarkers();
+    toast("Deleted from the map.");
   }
 
   /* ------------------------------------------------------------- artifacts */
@@ -430,6 +652,24 @@
     }
   }
 
+  function updateLocalArtifact(a) {
+    try {
+      const list = readLocalArtifacts().map(function (x) { return x.id === a.id ? a : x; });
+      window.localStorage.setItem(ARTIFACT_STORAGE_KEY, JSON.stringify(list));
+    } catch (err) {
+      /* storage unavailable */
+    }
+  }
+
+  function removeLocalArtifact(id) {
+    try {
+      const list = readLocalArtifacts().filter(function (x) { return x.id !== id; });
+      window.localStorage.setItem(ARTIFACT_STORAGE_KEY, JSON.stringify(list));
+    } catch (err) {
+      /* storage unavailable */
+    }
+  }
+
   function rebuildArtifactIndex() {
     const index = new Map();
     state.artifacts.forEach(function (a) {
@@ -442,12 +682,13 @@
     state.artifactsByEvent = index;
   }
 
-  async function persistArtifact(artifact) {
+  async function persistArtifact(artifact, manageKey) {
+    const payload = Object.assign({}, artifact, { manageKey: manageKey });
     try {
       const res = await fetch(API_ARTIFACTS, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(artifact)
+        body: JSON.stringify(payload)
       });
       if (res.ok) {
         const saved = await res.json().catch(function () { return null; });
@@ -461,9 +702,82 @@
       const slim = Object.assign({}, artifact, { hasImage: false });
       delete slim.image;
       saveLocalArtifact(slim);
+      state.localArtifactIds.add(slim.id);
       return { artifact: slim, remote: false };
     }
+    state.localArtifactIds.add(artifact.id);
     return { artifact: artifact, remote: false };
+  }
+
+  async function persistArtifactEdit(id, fields) {
+    const key = keyFor(id);
+    const isLocal = state.localArtifactIds.has(id);
+    if (key) {
+      try {
+        const res = await fetch(API_ARTIFACTS + "?id=" + encodeURIComponent(id), {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json", "x-manage-key": key },
+          body: JSON.stringify(fields)
+        });
+        if (res.ok) {
+          const saved = await res.json().catch(function () { return null; });
+          const current = artifactById(id) || {};
+          const artifact = (saved && saved.id) ? saved : Object.assign({}, current, fields);
+          if (isLocal) updateLocalArtifact(artifact);
+          return { ok: true, artifact: artifact, remote: true };
+        }
+        if (!isLocal) {
+          return { ok: false, message: "Couldn't save changes \u2014 this item can only be edited from the browser that shared it." };
+        }
+      } catch (err) {
+        if (!isLocal) return { ok: false, message: "Couldn't save changes right now. Please try again." };
+      }
+    }
+    if (!isLocal) return { ok: false, message: "You can only edit an item from the browser that shared it." };
+    const current = artifactById(id);
+    if (!current) return { ok: false, message: "That item is no longer on the map." };
+    const artifact = Object.assign({}, current, { kind: fields.kind, text: fields.text, link: fields.link, author: fields.author });
+    if (fields.image) {
+      artifact.image = fields.image;
+      artifact.hasImage = true;
+    } else if (fields.removeImage) {
+      delete artifact.image;
+      artifact.hasImage = false;
+    }
+    artifact.updatedAt = new Date().toISOString();
+    updateLocalArtifact(artifact);
+    return { ok: true, artifact: artifact, remote: false };
+  }
+
+  async function deleteArtifactById(id) {
+    const a = artifactById(id);
+    if (!a || !canManageArtifact(id)) return;
+    if (typeof window.confirm === "function" && !window.confirm("Remove this item from the map? This can't be undone.")) return;
+    const key = keyFor(id);
+    const isLocal = state.localArtifactIds.has(id);
+    let remoteOk = false;
+    if (key) {
+      try {
+        const res = await fetch(API_ARTIFACTS + "?id=" + encodeURIComponent(id), {
+          method: "DELETE",
+          headers: { "x-manage-key": key }
+        });
+        if (res.ok || res.status === 404) remoteOk = true;
+      } catch (err) {
+        /* offline */
+      }
+    }
+    if (!remoteOk && !isLocal) {
+      toast("Couldn't remove that right now. Please try again.");
+      return;
+    }
+    removeLocalArtifact(id);
+    state.localArtifactIds.delete(id);
+    forgetKey(id);
+    state.artifacts = state.artifacts.filter(function (x) { return x.id !== id; });
+    rebuildArtifactIndex();
+    renderEventMarkers();
+    toast("Removed from the map.");
   }
 
   /* ----------------------------------------------------------- live sync */
@@ -491,14 +805,19 @@
     const remoteArtifacts = results[1] || [];
     state.live = results[0] !== null || results[1] !== null;
 
+    const localEvents = readLocal();
+    const localArtifacts = readLocalArtifacts();
+    state.localEventIds = new Set(localEvents.map(function (ev) { return ev.id; }));
+    state.localArtifactIds = new Set(localArtifacts.map(function (a) { return a.id; }));
+
     const eventSeen = new Map();
     remoteEvents.forEach(function (ev) { eventSeen.set(ev.id, ev); });
-    readLocal().forEach(function (ev) { if (!eventSeen.has(ev.id)) eventSeen.set(ev.id, ev); });
+    localEvents.forEach(function (ev) { if (!eventSeen.has(ev.id)) eventSeen.set(ev.id, ev); });
     const mergedEvents = Array.from(eventSeen.values());
 
     const artifactSeen = new Map();
     remoteArtifacts.forEach(function (a) { artifactSeen.set(a.id, a); });
-    readLocalArtifacts().forEach(function (a) { if (!artifactSeen.has(a.id)) artifactSeen.set(a.id, a); });
+    localArtifacts.forEach(function (a) { if (!artifactSeen.has(a.id)) artifactSeen.set(a.id, a); });
     const mergedArtifacts = Array.from(artifactSeen.values());
 
     const sig = JSON.stringify([
@@ -568,14 +887,11 @@
       renderVenueMarkers();
       renderEventMarkers();
       fitToVenues();
-    });
-
-    map.on("click", function (e) {
-      if (!state.pickMode) return;
-      setPickMode(false);
-      setPicked([e.lngLat.lng, e.lngLat.lat], false);
-      updateAddressHint("Pin placed where you clicked. Press Pick on map to move it.");
-      openDialog(currentKind());
+      if (state.pendingManageTarget) {
+        const pending = state.pendingManageTarget;
+        state.pendingManageTarget = "";
+        openManagedTarget(pending);
+      }
     });
 
     // If the map frame is expanded or compressed (e.g. a split-screen panel),
@@ -652,6 +968,10 @@
 
   const dialog = $("#addDialog");
   const form = $("#addForm");
+  let editingEventId = null; // set while editing an event this browser added
+  let lastLocationField = ""; // "place" or "address": the field the host edited last
+  let addressAutoFilled = ""; // street address filled in from a place-name lookup
+  let activeLookup = 0; // lets a newer lookup cancel an older one
 
   function currentKind() {
     const checked = form.querySelector('input[name="kind"]:checked');
@@ -671,22 +991,51 @@
     el.hidden = !msg;
   }
 
-  function setPickMode(on) {
-    state.pickMode = !!on;
-    document.body.classList.toggle("picking", !!on);
-    const hint = $("#mapHint");
-    hint.hidden = !on;
-    if (on) {
-      hint.textContent = "Click anywhere on the map to place your pin \u2014 or click here to cancel.";
-      hint.style.cursor = "pointer";
-    }
-  }
+  function openDialog(kind, editingEvent) {
+    editingEventId = editingEvent ? editingEvent.id : null;
 
-  function openDialog(kind) {
-    if (state.pickMode) setPickMode(false);
-    if (kind && KINDS[kind]) {
-      const radio = form.querySelector('input[name="kind"][value="' + kind + '"]');
+    const titleEl = $("#title");
+    const submitBtn = form.querySelector('button[type="submit"]');
+    const kicker = $("#dialogKicker");
+    const dialogTitle = $("#dialogTitle");
+    const findBtn = $("#findAddress");
+
+    if (editingEvent) {
+      // Editing: pre-fill from the event; the pin stays where it is.
+      const evKind = KINDS[editingEvent.kind] ? editingEvent.kind : "screening";
+      const radio = form.querySelector('input[name="kind"][value="' + evKind + '"]');
       if (radio) radio.checked = true;
+      titleEl.value = editingEvent.title || "";
+      $("#host").value = editingEvent.host || "";
+      $("#date").value = editingEvent.date || "";
+      $("#time").value = editingEvent.time || "";
+      $("#description").value = editingEvent.description || "";
+      $("#link").value = editingEvent.link || "";
+      $("#email").value = "";
+      $("#placeName").value = editingEvent.venue || "";
+      $("#address").value = editingEvent.address || "";
+      $("#facilitator").checked = !!editingEvent.facilitator;
+      const fmt = $("#artFormat");
+      if (fmt && editingEvent.format) fmt.value = editingEvent.format;
+      const chosen = Array.isArray(editingEvent.topics) ? editingEvent.topics : [];
+      $$('input[name="topics"]', $("#formTopics")).forEach(function (input) {
+        input.checked = chosen.indexOf(input.value) !== -1;
+      });
+      state.picked = { lng: editingEvent.lng, lat: editingEvent.lat };
+      if (findBtn) findBtn.hidden = true;
+      updateAddressHint("Location stays where it is on the map. To move the pin, delete this event and add it again.");
+      if (kicker) kicker.textContent = "Edit your addition";
+      if (dialogTitle) dialogTitle.textContent = "Edit event";
+      if (submitBtn) submitBtn.textContent = "Save changes";
+    } else {
+      if (findBtn) findBtn.hidden = false;
+      if (kicker) kicker.textContent = "January 2027, orbiting Sundance";
+      if (dialogTitle) dialogTitle.textContent = "Add to the map";
+      if (submitBtn) submitBtn.textContent = "Add to the map";
+      if (kind && KINDS[kind]) {
+        const radio = form.querySelector('input[name="kind"][value="' + kind + '"]');
+        if (radio) radio.checked = true;
+      }
     }
     updateKindFields();
     showFormError("");
@@ -695,7 +1044,6 @@
       else dialog.setAttribute("open", "");
     }
     window.setTimeout(function () {
-      const titleEl = $("#title");
       if (titleEl && dialog.open) titleEl.focus();
     }, 30);
   }
@@ -705,6 +1053,18 @@
       if (dialog.open) dialog.close();
     } else {
       dialog.removeAttribute("open");
+    }
+    if (editingEventId) {
+      editingEventId = null;
+      resetFormState();
+      const kicker = $("#dialogKicker");
+      const dialogTitle = $("#dialogTitle");
+      const submitBtn = form.querySelector('button[type="submit"]');
+      const findBtn = $("#findAddress");
+      if (kicker) kicker.textContent = "January 2027, orbiting Sundance";
+      if (dialogTitle) dialogTitle.textContent = "Add to the map";
+      if (submitBtn) submitBtn.textContent = "Add to the map";
+      if (findBtn) findBtn.hidden = false;
     }
   }
 
@@ -716,6 +1076,9 @@
     updateAddressHint(DEFAULT_HINT);
     clearPicked();
     updateKindFields();
+    lastLocationField = "";
+    addressAutoFilled = "";
+    activeLookup++;
   }
 
   function buildFormTopics() {
@@ -736,52 +1099,81 @@
     });
   }
 
+  // Turn a Nominatim result into a short street address, e.g.
+  // "1720 Pleasant Street, Boulder, CO 80309".
+  function formatFoundAddress(result) {
+    const a = result && result.address;
+    if (!a || typeof a !== "object") return "";
+    const street = [a.house_number, a.road].filter(Boolean).join(" ");
+    const city = a.city || a.town || a.village || a.hamlet || "";
+    const iso = String(a["ISO3166-2-lvl4"] || "");
+    const state = /^US-[A-Z]{2}$/.test(iso) ? iso.slice(3) : (a.state || "");
+    const stateLine = [state, a.postcode].filter(Boolean).join(" ");
+    const locality = [city, stateLine].filter(Boolean).join(", ");
+    return [street, locality].filter(Boolean).join(", ");
+  }
+
   async function geocodeAddress(raw) {
     const q = /boulder/i.test(raw) ? raw : raw + ", Boulder, Colorado";
     const res = await fetch(
-      "https://nominatim.openstreetmap.org/search?format=json&limit=1&q=" + encodeURIComponent(q),
+      "https://nominatim.openstreetmap.org/search?format=jsonv2&addressdetails=1&limit=1&q=" + encodeURIComponent(q),
       { headers: { Accept: "application/json" } }
     );
     if (!res.ok) throw new Error("Geocoder responded " + res.status);
     const results = await res.json();
     if (!Array.isArray(results) || !results.length) return null;
-    const lat = parseFloat(results[0].lat);
-    const lng = parseFloat(results[0].lon);
+    const first = results[0];
+    const lat = parseFloat(first.lat);
+    const lng = parseFloat(first.lon);
     if (!isFinite(lat) || !isFinite(lng)) return null;
-    return { lat: lat, lng: lng };
+    return { lat: lat, lng: lng, address: formatFoundAddress(first) };
+  }
+
+  // The pin is found from the field the host edited last. A venue name typed in
+  // Place name is looked up when the address box is empty (or still holds an
+  // address we filled in earlier) so its street address can be filled in too.
+  function locationQuery() {
+    const address = $("#address").value.trim();
+    const place = $("#placeName").value.trim();
+    if (lastLocationField === "place" && place) {
+      if (!address || address === addressAutoFilled) return { q: place, usedPlace: true };
+    }
+    if (address) return { q: address, usedPlace: false };
+    if (place) return { q: place, usedPlace: true };
+    return { q: "", usedPlace: false };
   }
 
   async function findAddress() {
-    const input = $("#address");
-    const raw = input.value.trim();
-    if (!raw) {
-      updateAddressHint("Type a street address first.");
-      input.focus();
+    const addressInput = $("#address");
+    const placeInput = $("#placeName");
+    const query = locationQuery();
+    if (!query.q) {
+      updateAddressHint("Enter a place name or an address first.");
+      if (addressInput.value.trim()) addressInput.focus();
+      else placeInput.focus();
       return;
     }
+    const token = ++activeLookup;
     updateAddressHint("Searching\u2026");
     try {
-      const found = await geocodeAddress(raw);
+      const found = await geocodeAddress(query.q);
+      if (token !== activeLookup || !dialog.open) return;
       if (!found) {
-        updateAddressHint("Couldn't find that address. Add a street number, or use Pick on map.");
+        updateAddressHint("Couldn't find that location. Try a full street address, like 1234 Pearl St, Boulder.");
         return;
       }
+      // Searching by venue name also fills in the street address.
+      if (found.address && (query.usedPlace || !addressInput.value.trim())) {
+        addressInput.value = found.address;
+        addressAutoFilled = found.address;
+      }
       setPicked([found.lng, found.lat], true);
-      updateAddressHint("Pin placed at " + found.lat.toFixed(4) + ", " + found.lng.toFixed(4) + ". Press Find again or Pick on map to adjust.");
+      const shown = found.address ? found.address : found.lat.toFixed(4) + ", " + found.lng.toFixed(4);
+      updateAddressHint("Pin placed at " + shown + ". Change the place or address and press Find to move it.");
     } catch (err) {
-      updateAddressHint("Address search failed. Use Pick on map instead.");
+      if (token !== activeLookup || !dialog.open) return;
+      updateAddressHint("Address search failed. Check your connection and press Find again.");
     }
-  }
-
-  function startPickOnMap() {
-    setPickMode(true);
-    if (dialog.open) dialog.close();
-  }
-
-  function cancelPick() {
-    if (!state.pickMode) return;
-    setPickMode(false);
-    openDialog(currentKind());
   }
 
   async function onSubmit(e) {
@@ -813,21 +1205,73 @@
       return;
     }
 
-    const id = newId();
     const placeName = $("#placeName").value.trim();
-    const addressInput = $("#address").value.trim();
+    let addressInput = $("#address").value.trim();
+    if (!placeName && !addressInput) {
+      showFormError("Please enter a place name or an address so we know where to put your pin.");
+      $("#placeName").focus();
+      return;
+    }
 
-    // No pin yet? If an address was typed, try finding it before giving up.
-    if (!state.picked && addressInput) {
+    // Editing an event this browser added: save the changed words; the pin stays put.
+    if (editingEventId) {
+      const fields = {
+        kind: kind,
+        title: title,
+        host: host,
+        topics: checkedTopics,
+        date: date || "",
+        time: time,
+        venue: placeName,
+        address: addressInput || "Boulder, Colorado",
+        description: description,
+        link: link,
+        facilitator: kind === "dialogue" ? !!$("#facilitator").checked : false,
+        format: kind === "art" ? $("#artFormat").value : ""
+      };
+      const editBtn = form.querySelector('button[type="submit"]');
+      if (editBtn) editBtn.disabled = true;
       try {
-        const found = await geocodeAddress(addressInput);
-        if (found) setPicked([found.lng, found.lat], false);
+        const result = await persistEventEdit(editingEventId, fields);
+        if (!result.ok) {
+          showFormError(result.message || "Couldn't save changes.");
+          return;
+        }
+        upsertEvent(result.event);
+        renderEventMarkers();
+        form.reset();
+        closeDialog(); // also clears edit mode and restores the dialog labels
+        toast(result.remote ? "Saved your changes." : "Saved \u2014 updated in this browser.");
+      } catch (err) {
+        showFormError("Couldn't save changes right now. Please try again.");
+      } finally {
+        if (editBtn) editBtn.disabled = false;
+      }
+      return;
+    }
+
+    const id = newId();
+
+    // The place or address has to resolve to a map location before we add the pin.
+    if (!state.picked) {
+      const query = locationQuery();
+      try {
+        const found = await geocodeAddress(query.q || addressInput || placeName);
+        if (found) {
+          // A venue name also brings its street address into the address box.
+          if (found.address && (query.usedPlace || !addressInput)) {
+            addressInput = found.address;
+            $("#address").value = found.address;
+            addressAutoFilled = found.address;
+          }
+          setPicked([found.lng, found.lat], false);
+        }
       } catch (err) {
         /* fall through to the placement message below */
       }
     }
     if (!state.picked) {
-      showFormError("Place your pin: type an address and press Find, or press Pick on map.");
+      showFormError("We couldn't find that location. Try a full street address, like 1234 Pearl St, Boulder.");
       return;
     }
 
@@ -862,7 +1306,9 @@
     const submitBtn = form.querySelector('button[type="submit"]');
     if (submitBtn) submitBtn.disabled = true;
     try {
-      const result = await persistEvent(ev);
+      const manageKey = newManageKey();
+      const result = await persistEvent(ev, manageKey);
+      rememberKey(result.event.id, manageKey);
       upsertEvent(result.event);
       renderEventMarkers();
       form.reset();
@@ -870,8 +1316,8 @@
       closeDialog();
       flyToEvent(result.event, true);
       toast(result.remote
-        ? "Added to the map \u2014 thank you!"
-        : "Added to the map \u2014 saved in this browser.");
+        ? "Added to the map \u2014 you can edit or delete it from this browser."
+        : "Added to the map \u2014 you can edit or delete it here in this browser.");
     } catch (err) {
       showFormError("Couldn't save that just now. Please try again.");
     } finally {
@@ -884,7 +1330,10 @@
   const artifactDialog = $("#artifactDialog");
   const artifactForm = $("#artifactForm");
   let artifactEventId = null;
-  let artifactImageData = ""; // compressed data URL of the chosen image, if any
+  let editingArtifactId = null; // set while editing an item this browser shared
+  let artifactImageData = ""; // compressed data URL of a newly chosen image, if any
+  let artifactExistingImage = ""; // src of the stored image while editing
+  let artifactImageRemoved = false; // true when the stored image was removed while editing
 
   const MAX_IMAGE_SIDE = 1100;
   const MAX_IMAGE_CHARS = 800000; // keep uploads under the server's 900k limit
@@ -898,8 +1347,9 @@
   function updateArtifactPreview() {
     const preview = $("#artifactPreview");
     const img = $("#artifactPreviewImg");
-    if (artifactImageData) {
-      if (img) img.src = artifactImageData;
+    const src = artifactImageData || (!artifactImageRemoved ? artifactExistingImage : "");
+    if (src) {
+      if (img) img.src = src;
       preview.hidden = false;
     } else {
       if (img) img.removeAttribute("src");
@@ -909,6 +1359,18 @@
 
   function clearArtifactImage() {
     artifactImageData = "";
+    if (artifactExistingImage) artifactImageRemoved = true;
+    const input = $("#artifactImage");
+    if (input) {
+      try { input.value = ""; } catch (err) { /* ignore */ }
+    }
+    updateArtifactPreview();
+  }
+
+  function resetArtifactImageState() {
+    artifactImageData = "";
+    artifactExistingImage = "";
+    artifactImageRemoved = false;
     const input = $("#artifactImage");
     if (input) {
       try { input.value = ""; } catch (err) { /* ignore */ }
@@ -957,17 +1419,26 @@
     reader.readAsDataURL(file);
   }
 
-  function openArtifactDialog(eventId) {
+  function openArtifactDialog(eventId, artifact) {
     const ev = state.events.find(function (x) { return x.id === eventId; });
     if (!ev) return;
     artifactEventId = eventId;
+    editingArtifactId = artifact ? artifact.id : null;
     $("#artifactFor").textContent = "For: " + ev.title + (ev.venue ? " \u00B7 " + ev.venue : "");
-    $("#artifactText").value = "";
-    $("#artifactLink").value = "";
-    $("#artifactAuthor").value = "";
-    clearArtifactImage();
-    const defaultKind = artifactForm.querySelector('input[name="artifactKind"][value="idea"]');
-    if (defaultKind) defaultKind.checked = true;
+    resetArtifactImageState();
+    let chosenKind = "idea";
+    $("#artifactText").value = artifact ? (artifact.text || "") : "";
+    $("#artifactLink").value = artifact ? (artifact.link || "") : "";
+    $("#artifactAuthor").value = artifact ? (artifact.author || "") : "";
+    if (artifact) {
+      chosenKind = ARTIFACT_KINDS[artifact.kind] ? artifact.kind : "idea";
+      artifactExistingImage = artifactImageSrc(artifact);
+      updateArtifactPreview();
+    }
+    const radio = artifactForm.querySelector('input[name="artifactKind"][value="' + chosenKind + '"]');
+    if (radio) radio.checked = true;
+    const submitBtn = artifactForm.querySelector('button[type="submit"]');
+    if (submitBtn) submitBtn.textContent = artifact ? "Save changes" : "Share on the map";
     showArtifactError("");
     if (!artifactDialog.open) {
       if (typeof artifactDialog.showModal === "function") artifactDialog.showModal();
@@ -985,7 +1456,8 @@
     } else {
       artifactDialog.removeAttribute("open");
     }
-    clearArtifactImage();
+    editingArtifactId = null;
+    resetArtifactImageState();
   }
 
   async function onArtifactSubmit(e) {
@@ -1001,8 +1473,9 @@
     const link = $("#artifactLink").value.trim();
     const author = $("#artifactAuthor").value.trim();
     const image = artifactImageData;
+    const existingKept = Boolean(artifactExistingImage) && !artifactImageRemoved;
 
-    if (!text && !image) {
+    if (!text && !image && !existingKept) {
       showArtifactError("Add a description, an image, or both.");
       $("#artifactText").focus();
       return;
@@ -1012,22 +1485,42 @@
       return;
     }
 
-    const artifact = {
-      id: newId(),
-      eventId: artifactEventId,
-      kind: kind,
-      text: text,
-      link: link,
-      author: author,
-      image: image,
-      hasImage: Boolean(image),
-      createdAt: new Date().toISOString()
-    };
-
     const submitBtn = artifactForm.querySelector('button[type="submit"]');
     if (submitBtn) submitBtn.disabled = true;
     try {
-      const result = await persistArtifact(artifact);
+      if (editingArtifactId) {
+        const fields = { kind: kind, text: text, link: link, author: author };
+        if (image) fields.image = image;
+        else if (artifactImageRemoved && artifactExistingImage) fields.removeImage = true;
+        const result = await persistArtifactEdit(editingArtifactId, fields);
+        if (!result.ok) {
+          showArtifactError(result.message || "Couldn't save changes.");
+          return;
+        }
+        const idx = state.artifacts.findIndex(function (a) { return a.id === result.artifact.id; });
+        if (idx === -1) state.artifacts.push(result.artifact);
+        else state.artifacts[idx] = result.artifact;
+        rebuildArtifactIndex();
+        renderEventMarkers();
+        closeArtifactDialog();
+        toast(result.remote ? "Saved your changes." : "Saved \u2014 updated in this browser.");
+        return;
+      }
+
+      const artifact = {
+        id: newId(),
+        eventId: artifactEventId,
+        kind: kind,
+        text: text,
+        link: link,
+        author: author,
+        image: image,
+        hasImage: Boolean(image),
+        createdAt: new Date().toISOString()
+      };
+      const manageKey = newManageKey();
+      const result = await persistArtifact(artifact, manageKey);
+      rememberKey(result.artifact.id, manageKey);
       if (!state.artifacts.some(function (a) { return a.id === result.artifact.id; })) {
         state.artifacts.push(result.artifact);
       }
@@ -1035,8 +1528,8 @@
       renderEventMarkers();
       closeArtifactDialog();
       toast(result.remote
-        ? "Shared on the map \u2014 thank you!"
-        : "Shared on the map \u2014 saved in this browser.");
+        ? "Shared on the map \u2014 you can edit or remove it from this browser."
+        : "Shared on the map \u2014 you can edit or remove it here in this browser.");
     } catch (err) {
       showArtifactError("Couldn't save that just now. Please try again.");
     } finally {
@@ -1071,12 +1564,42 @@
     });
 
     $("#findAddress").addEventListener("click", findAddress);
-    $("#pickOnMap").addEventListener("click", startPickOnMap);
-    $("#mapHint").addEventListener("click", cancelPick);
 
+    $("#address").addEventListener("input", function () {
+      lastLocationField = "address";
+      if ($("#address").value.trim() !== addressAutoFilled) addressAutoFilled = "";
+      if (state.picked) {
+        clearPicked();
+        updateAddressHint("Press Find to put the pin at the new address.");
+      }
+    });
+    $("#placeName").addEventListener("input", function () {
+      lastLocationField = "place";
+      if (state.picked) {
+        clearPicked();
+        updateAddressHint("Press Find to put the pin at the new place.");
+      }
+    });
+    // Leaving the Place name field with a venue typed looks it up right away
+    // and fills in its address (unless the host already typed their own address).
+    $("#placeName").addEventListener("change", function () {
+      lastLocationField = "place";
+      const place = $("#placeName").value.trim();
+      if (!place) return;
+      const address = $("#address").value.trim();
+      if (!address || address === addressAutoFilled) findAddress();
+    });
     $("#address").addEventListener("keydown", function (e) {
       if (e.key === "Enter") {
         e.preventDefault();
+        lastLocationField = "address";
+        findAddress();
+      }
+    });
+    $("#placeName").addEventListener("keydown", function (e) {
+      if (e.key === "Enter") {
+        e.preventDefault();
+        lastLocationField = "place";
         findAddress();
       }
     });
@@ -1087,15 +1610,46 @@
       if (e.target === dialog) closeDialog();
     });
 
-    document.addEventListener("keydown", function (e) {
-      if (e.key === "Escape" && state.pickMode) cancelPick();
-    });
-
     // Popup buttons are re-created with each popup, so listen once at the document.
     document.addEventListener("click", function (e) {
-      const trigger = e.target && e.target.closest ? e.target.closest("[data-add-artifact]") : null;
-      if (!trigger) return;
-      openArtifactDialog(trigger.getAttribute("data-add-artifact"));
+      if (!e.target || typeof e.target.closest !== "function") return;
+
+      const addTrigger = e.target.closest("[data-add-artifact]");
+      if (addTrigger) {
+        openArtifactDialog(addTrigger.getAttribute("data-add-artifact"));
+        return;
+      }
+
+      const copyTrigger = e.target.closest("[data-copy-manage]");
+      if (copyTrigger) {
+        copyManageLink(copyTrigger.getAttribute("data-copy-manage"));
+        return;
+      }
+
+      const editArt = e.target.closest("[data-edit-artifact]");
+      if (editArt) {
+        const a = artifactById(editArt.getAttribute("data-edit-artifact"));
+        if (a) openArtifactDialog(a.eventId, a);
+        return;
+      }
+
+      const delArt = e.target.closest("[data-delete-artifact]");
+      if (delArt) {
+        deleteArtifactById(delArt.getAttribute("data-delete-artifact"));
+        return;
+      }
+
+      const editEv = e.target.closest("[data-edit-event]");
+      if (editEv) {
+        const ev = eventById(editEv.getAttribute("data-edit-event"));
+        if (ev) openDialog(null, ev);
+        return;
+      }
+
+      const delEv = e.target.closest("[data-delete-event]");
+      if (delEv) {
+        deleteEventById(delEv.getAttribute("data-delete-event"));
+      }
     });
 
     artifactForm.addEventListener("submit", onArtifactSubmit);
@@ -1103,19 +1657,21 @@
     $("#artifactImage").addEventListener("change", function (e) {
       const file = e.target && e.target.files && e.target.files[0];
       if (!file) return;
+      const input = $("#artifactImage");
       if (file.type && !/^image\//.test(file.type)) {
         showArtifactError("Please choose an image file (photo or drawing).");
-        clearArtifactImage();
+        if (input) { try { input.value = ""; } catch (err) { /* ignore */ } }
         return;
       }
       showArtifactError("");
       shrinkImage(file, function (dataUrl) {
         if (!dataUrl) {
           showArtifactError("That image could not be prepared. Try a smaller one.");
-          clearArtifactImage();
+          if (input) { try { input.value = ""; } catch (err) { /* ignore */ } }
           return;
         }
         artifactImageData = dataUrl;
+        artifactImageRemoved = false;
         updateArtifactPreview();
       });
     });
@@ -1128,12 +1684,39 @@
     });
   }
 
+  function openManagedTarget(id) {
+    if (!id) return;
+    // The server can answer before the map has finished loading; wait for it.
+    if (!state.map || !state.mapReady) {
+      state.pendingManageTarget = id;
+      return;
+    }
+    const ev = eventById(id);
+    if (ev) {
+      flyToEvent(ev, true);
+      toast("You can now edit or delete this event from this browser.");
+      return;
+    }
+    const art = artifactById(id);
+    if (art) {
+      const parent = eventById(art.eventId);
+      if (parent) {
+        flyToEvent(parent, true);
+        toast("You can now edit or remove this addition from this browser.");
+      }
+      return;
+    }
+    toast("That edit link doesn't match anything on the map anymore.");
+  }
+
   function init() {
     buildFormTopics();
     bindEvents();
     initMap();
+    const manageTarget = consumeManageLink();
     syncFromServer().then(function () {
       if (state.live) startLiveUpdates();
+      openManagedTarget(manageTarget);
     });
   }
 

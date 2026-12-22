@@ -45,6 +45,19 @@
     .home p { max-width: 46ch; color: #33403b; }
     .home .placeholder { margin-top: 2rem; padding: .8rem 1rem; border: 1px dashed var(--rule); border-radius: 10px; font-size: .82rem; color: var(--muted); font-style: italic; }
 
+    /* "Put yourself on the map" offer copy from the poster */
+    .offer { margin-top: 1.5rem; padding-top: 1.2rem; border-top: 1px solid var(--rule); }
+    .home .offer-lede { margin: 0 0 .8rem; max-width: none; font-size: .95rem; font-weight: 600; color: var(--ink); }
+    .home .offer-lede em { color: var(--gold); font-style: normal; }
+    .offer-list { display: grid; gap: .85rem; margin: 0; padding: 0; list-style: none; }
+    .offer-list li { padding-left: .8rem; border-left: 3px solid var(--gold); }
+    .offer-list li:nth-child(2) { border-left-color: var(--teal); }
+    .offer-list li:nth-child(3) { border-left-color: var(--gold-dark); }
+    .offer-list strong { display: block; font-family: var(--serif); font-size: 1.25rem; font-weight: 600; line-height: 1.15; color: var(--gold-dark); }
+    .offer-list strong em { color: var(--teal-dark); font-style: normal; }
+    .offer-list span { display: block; font-size: .85rem; color: #33403b; }
+    .offer-list .offer-formats { margin-top: .1rem; font-size: .8rem; font-weight: 600; color: var(--teal-dark); }
+
     .divider {
       flex: 0 0 10px; cursor: col-resize; touch-action: none;
       background: linear-gradient(90deg, transparent 3px, var(--rule) 3px, var(--rule) 7px, transparent 7px);
@@ -79,8 +92,28 @@
 
   <div class="split" id="split">
     <section class="home" id="home" aria-label="Homepage content">
-      <h1>Building <em>Satellite Screenings</em>, January 2027</h1>
+      <h1><em>Satellite Screenings</em>, January 2027</h1>
       <p>This panel stands in for the Satellite Screenings homepage. On the right, the map lists the 16 Sundance 2027 venues in gold and lets anyone add a screening, dialogue, or public art in teal.</p>
+
+      <div class="offer">
+        <p class="offer-lede">January 2027, <em>orbiting Sundance</em></p>
+        <ul class="offer-list">
+          <li>
+            <strong>Offer free <em>screenings</em></strong>
+            <span>Tell us what you will show and when.</span>
+          </li>
+          <li>
+            <strong>Host a <em>dialogue</em></strong>
+            <span>Pick your topics and set times. Let us know if you want a facilitator.</span>
+          </li>
+          <li>
+            <strong>Stage <em>public art</em></strong>
+            <span>Pick your topics, choose from one of 3 formats or propose your own.</span>
+            <span class="offer-formats">Graphic recording · Mural walls · Interactive galleries</span>
+          </li>
+        </ul>
+      </div>
+
       <p>Drag the gold divider between the two panels to give the map more or less room, or press <strong>Expand map</strong> to see the map full screen. The map re-fits itself to the space it has until you start moving it yourself.</p>
       <p>When the screen is narrow (under 820px), the layout stacks: homepage first, then the map at 70% of the screen height.</p>
       <p class="placeholder">Placeholder copy — replace this panel with A Bolder Vision's real homepage content.</p>

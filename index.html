@@ -13,8 +13,6 @@
 <main class="map-shell">
   <div id="map" tabindex="0" aria-label="Map of Boulder showing Sundance 2027 venues and community screenings, dialogues, and public art"></div>
 
-  <div class="map-hint" id="mapHint" hidden>Click anywhere on the map to place your pin.</div>
-
   <div class="legend" role="group" aria-label="Map key">
     <button type="button" class="legend-item" data-layer="venues" aria-pressed="true">
       <span class="dot dot-gold" aria-hidden="true"></span> Sundance venues
@@ -31,7 +29,7 @@
   <form class="form" id="addForm" novalidate>
     <header class="dialog-head">
       <div>
-        <p class="kicker">January 2027, orbiting Sundance</p>
+        <p class="kicker" id="dialogKicker">January 2027, orbiting Sundance</p>
         <h2 id="dialogTitle">Add to the map</h2>
       </div>
       <button type="button" class="dialog-close" id="dialogClose" aria-label="Close">&times;</button>
@@ -79,18 +77,17 @@
     </fieldset>
 
     <div class="field">
-      <label for="placeName">Place name <span class="optional">optional</span></label>
+      <label for="placeName">Place name</label>
       <input id="placeName" name="placeName" maxlength="80" placeholder="e.g. a coffee shop, the library, my living room" />
     </div>
 
     <div class="field" id="addressField">
       <label for="address">Address or neighborhood</label>
       <div class="address-row">
-        <input id="address" name="address" placeholder="Street, city — or nearest intersection" />
+        <input id="address" name="address" placeholder="e.g. 1234 Pearl St, Boulder" />
         <button type="button" class="btn-secondary" id="findAddress">Find</button>
-        <button type="button" class="btn-secondary" id="pickOnMap">Pick on map</button>
       </div>
-      <p class="field-hint" id="addressHint">Type an address and press Find, or press Pick on map to drop the pin yourself.</p>
+      <p class="field-hint" id="addressHint">Enter a place name or an address — at least one is required. A venue name's street address is filled in for you.</p>
     </div>
 
     <div class="field conditional" data-for="dialogue" hidden>

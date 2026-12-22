@@ -45,24 +45,6 @@ body {
 #map { position: absolute; inset: 0; }
 #map:focus-visible { outline: 3px solid var(--teal); outline-offset: -3px; }
 
-.map-hint {
-  position: absolute;
-  top: 12px;
-  left: 50%;
-  z-index: 5;
-  transform: translateX(-50%);
-  max-width: calc(100% - 24px);
-  padding: .45rem .9rem;
-  border-radius: 14px;
-  background: var(--teal-dark);
-  color: #fff;
-  font-size: .8rem;
-  font-weight: 600;
-  line-height: 1.3;
-  text-align: center;
-  box-shadow: var(--shadow);
-}
-
 /* ----------------------------------------------------------------- key */
 
 .legend {
@@ -117,8 +99,6 @@ body {
 }
 .add-btn:hover { background: var(--teal-dark); transform: translateY(-1px); }
 .add-btn:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
-body.picking .add-btn { display: none; }
-body.picking .maplibregl-canvas { cursor: crosshair !important; }
 
 /* MapLibre bits */
 .maplibregl-popup-content {
@@ -216,6 +196,31 @@ body.picking .maplibregl-canvas { cursor: crosshair !important; }
 }
 .popup-add-artifact:hover { background: var(--teal); color: #fff; }
 .popup-add-artifact:focus-visible { outline: 2px solid var(--teal); outline-offset: 2px; }
+
+/* edit / delete controls (only shown for things this browser added) */
+.popup-manage {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .4rem;
+  margin-top: .55rem;
+  padding-top: .5rem;
+  border-top: 1px dashed var(--line);
+}
+.popup-manage-btn,
+.artifact-link-btn {
+  padding: .22rem .55rem;
+  border: 1px solid var(--rule);
+  border-radius: 999px;
+  background: #fffdf6;
+  color: var(--muted);
+  font: 600 .7rem/1.2 var(--sans);
+  cursor: pointer;
+}
+.popup-manage-btn:hover,
+.artifact-link-btn:hover { color: var(--ink); border-color: var(--ink); }
+.popup-manage-btn:focus-visible,
+.artifact-link-btn:focus-visible { outline: 2px solid var(--teal); outline-offset: 2px; }
+.artifact-manage { display: flex; gap: .3rem; margin-top: .25rem; }
 
 .artifact-for { margin: .25rem 0 0; font-size: .82rem; color: var(--muted); }
 .artifact-kind-row .chip { font-size: .82rem; }
@@ -410,7 +415,6 @@ body.picking .maplibregl-canvas { cursor: crosshair !important; }
   .add-btn { top: 12px; left: 12px; right: auto; }
   .legend { bottom: 12px; }
   .legend-item { font-size: .72rem; }
-  .map-hint { top: 12px; left: 12px; right: 56px; transform: none; max-width: none; }
   .form { padding: 1.1rem 1rem 1.2rem; }
 }
 

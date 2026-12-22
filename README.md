@@ -6,18 +6,22 @@ GatherRhiza Labs x A Bolder Vision.
 The page is just the map and the map key — no marketing copy — so it can be
 dropped into A Bolder Vision's website or run as a standalone app.
 
-Contributors pin their own gathering anywhere in Boulder: type a street address
-(OpenStreetMap finds it) or press **Pick on map** to drop the pin. Typing the
-address and pressing *Add to the map* without pressing *Find* first will find it automatically.
+Contributors pin their own gathering by entering a **place name** or an
+**address** — at least one is required. Press **Find** (or just *Add to the map*)
+and OpenStreetMap looks up the location and places the pin. If a venue name is
+typed and the address box is blank, its street address is looked up and filled
+into the address box automatically — when the
+field is left, when **Find** is pressed, or when the form is submitted. Clicking
+the map itself does not add a pin.
 
 - **Gold pins (1–16):** the 2027 Sundance Film Festival venues in Boulder, from
   the official Festival Map. The "Other Locations" column (box office, store,
   hotels, sponsor houses, lounges) is intentionally excluded.
 - **Teal pins (▶ ◉ ✦):** community **screenings**, **dialogues**, and **public art**
   at places people choose for themselves — a coffee shop, a library, a living room,
-  a small local theatre — added through the **+ Add to the map** button (place name,
-  plus an address that is found automatically or a pin dropped on the map) and
-  filtered on/off from the map key. Sundance venues are reference pins only;
+  a small local theatre — added through the **+ Add to the map** button (a place
+  name or address, with the pin located automatically) and filtered on/off from
+  the map key. Sundance venues are reference pins only;
   community events are not added to them.
 - **What bolder future is emerging?** Click any teal pin to see the **art pieces,
   ideas, and themes** shared from that event, and press **+ Share what's emerging**
@@ -26,6 +30,11 @@ address and pressing *Add to the map* without pressing *Find* first will find it
   The list refreshes by itself every 15 seconds (and when the tab regains focus),
   so developments appear in real time while the map is open. Gold Sundance venue
   pins do not carry artifacts — only satellite events do.
+- **Edit or delete your own additions:** anything added from this browser gets
+  **Edit event / Delete event** buttons on the event popup and **Edit / Remove**
+  on each shared item (you can change the words, swap or remove the image, or take
+  the whole thing down). No account needed — the browser keeps a private key for
+  what it added.
 
 ## Files
 
@@ -144,6 +153,30 @@ own browser until deployed from Git.
   and open full-size in a new tab when clicked. SVG files are rejected; only
   JPEG/PNG/WebP data is accepted. In local-fallback mode the image is stored
   inline in `localStorage` (and dropped if the browser's storage is full).
+- **Who can edit or delete:** each new event / shared item gets a random
+  `manageKey` when it is created. The server stores it (and never sends it back in
+  `GET` responses); the browser saves it in `localStorage`
+  (`satellite-screenings:manage-keys:v1`). Editing and deleting use `PATCH` /
+  `DELETE` with an `x-manage-key` header on `/api/events` and `/api/artifacts`;
+  a wrong or missing key gets `403`. So you can only edit what *this browser*
+  added — not other people's pins. The **pins themselves are shared and appear
+  on every device**; only the Edit/Delete buttons depend on this browser's saved
+  key. Items that live only in this browser's `localStorage` always show the
+  buttons.
+- **Edit link (managing from another device):** for your own additions, the
+  popup includes a **Copy edit link** button. The link looks like
+  `https://…/#manage=<id>~<key>` — the secret sits after the `#`, so it is never
+  sent to the server or leaked in referrers. Open that link on a phone or another
+  computer: the map stores the key in that browser (so the Edit/Delete buttons
+  appear there too), removes the secret from the address bar, flies to the pin,
+  and opens its popup. Treat the link as a secret — anyone who has it can edit or
+  delete that item. Editing an event keeps its pin where it is (to move the pin,
+  delete and re-add). Artifacts can be edited or removed from the same popup.
+  Items created before this feature have no stored key and no edit link; remove
+  them from the Netlify dashboard → Blobs (`satellite-events`,
+  `satellite-artifacts`, `satellite-artifact-images`). Clearing browser data
+  (or a private window) forgets the saved keys, but any edit link you kept still
+  works.
 - **Live updates:** while the API is reachable, the page re-checks both lists
   every 15 seconds and whenever the tab becomes visible again, re-rendering only
   when something changed. An open event popup stays open and picks up new items.
@@ -179,6 +212,11 @@ own browser until deployed from Git.
 - MapLibre GL JS 4.7.1 (BSD-3-Clause) and the Cormorant Garamond + Inter fonts
   (SIL Open Font License 1.1) are bundled in `vendor/` for offline-friendly,
   CDN-free loading.
-- Address search uses Nominatim (OpenStreetMap) — one lookup per "Find" click,
-  fine for community-scale use; swap in a keyed geocoder if traffic grows.
-- "Pick on map" lets people drop a pin anywhere in Boulder without an address.
+- Place / address search uses Nominatim (OpenStreetMap) — one lookup per "Find"
+  click, submit, or when leaving a filled Place name field, fine for
+  community-scale use; swap in a keyed geocoder if traffic grows. The request
+  asks for `addressdetails=1`, so a venue name (e.g. "Trident Booksellers")
+  resolves to a pin and its street address is filled into the address box
+  (e.g. "940 Pearl Street, Boulder, CO 80302"). An address the
+  host typed themselves is left exactly as typed; a previously auto-filled
+  address is replaced when a new venue name is looked up.
