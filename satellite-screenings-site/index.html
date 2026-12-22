@@ -1,0 +1,193 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Satellite Screenings — Building Bolder Futures</title>
+  <meta name="description" content="Map of Sundance 2027 venues in Boulder, plus community screenings, dialogues, and public art. Add your own." />
+  <link rel="stylesheet" href="vendor/fonts.css" />
+  <link rel="stylesheet" href="vendor/maplibre-gl.css" />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+<main class="map-shell">
+  <div id="map" tabindex="0" aria-label="Map of Boulder showing Sundance 2027 venues and community screenings, dialogues, and public art"></div>
+
+  <div class="legend" role="group" aria-label="Map key">
+    <button type="button" class="legend-item" data-layer="venues" aria-pressed="true">
+      <span class="dot dot-gold" aria-hidden="true"></span> Sundance venues
+    </button>
+    <button type="button" class="legend-item" data-layer="community" aria-pressed="true">
+      <span class="dot dot-teal" aria-hidden="true"></span> Screenings, dialogues, and public art
+    </button>
+  </div>
+
+  <button type="button" class="add-btn" id="addButton">+ Add to the map</button>
+</main>
+
+<dialog class="dialog" id="addDialog" aria-labelledby="dialogTitle">
+  <form class="form" id="addForm" novalidate>
+    <header class="dialog-head">
+      <div>
+        <p class="kicker" id="dialogKicker">January 2027, orbiting Sundance</p>
+        <h2 id="dialogTitle">Add to the map</h2>
+      </div>
+      <button type="button" class="dialog-close" id="dialogClose" aria-label="Close">&times;</button>
+    </header>
+
+    <fieldset class="kind-picker">
+      <legend>What are you offering?</legend>
+      <label class="kind-option">
+        <input type="radio" name="kind" value="screening" checked />
+        <span><strong>Offer free screenings</strong><small>Tell us what you will show and when.</small></span>
+      </label>
+      <label class="kind-option">
+        <input type="radio" name="kind" value="dialogue" />
+        <span><strong>Host a dialogue</strong><small>Pick your topics and set times. Let us know if you want a facilitator.</small></span>
+      </label>
+      <label class="kind-option">
+        <input type="radio" name="kind" value="art" />
+        <span><strong>Stage public art</strong><small>Pick your topics, choose from one of 3 formats or propose your own.</small></span>
+      </label>
+    </fieldset>
+
+    <div class="field">
+      <label for="title">Title</label>
+      <input id="title" name="title" maxlength="140" required placeholder="e.g. Seed swap film night" />
+    </div>
+
+    <div class="field-row">
+      <div class="field">
+        <label for="host">Hosted by</label>
+        <input id="host" name="host" maxlength="80" required placeholder="Your name or group" />
+      </div>
+      <div class="field">
+        <label for="date">Date</label>
+        <input id="date" name="date" type="date" min="2027-01-01" max="2027-02-15" />
+      </div>
+      <div class="field">
+        <label for="time">Time</label>
+        <input id="time" name="time" placeholder="7:00 pm" />
+      </div>
+    </div>
+
+    <fieldset class="topic-picker">
+      <legend>Topics</legend>
+      <div class="chip-grid" id="formTopics"></div>
+    </fieldset>
+
+    <div class="field">
+      <label for="placeName">Place name</label>
+      <input id="placeName" name="placeName" maxlength="80" placeholder="e.g. a coffee shop, the library, my living room" />
+    </div>
+
+    <div class="field" id="addressField">
+      <label for="address">Address or neighborhood</label>
+      <div class="address-row">
+        <input id="address" name="address" placeholder="e.g. 1234 Pearl St, Boulder" />
+        <button type="button" class="btn-secondary" id="findAddress">Find</button>
+      </div>
+      <p class="field-hint" id="addressHint">Enter a place name or an address — at least one is required. A venue name's street address is filled in for you.</p>
+    </div>
+
+    <div class="field conditional" data-for="dialogue" hidden>
+      <label class="check"><input type="checkbox" id="facilitator" /> I'd like a facilitator</label>
+    </div>
+
+    <div class="field conditional" data-for="art" hidden>
+      <label for="artFormat">Format</label>
+      <select id="artFormat">
+        <option>Graphic recording</option>
+        <option>Mural walls</option>
+        <option>Interactive galleries</option>
+        <option>Propose your own</option>
+      </select>
+    </div>
+
+    <div class="field">
+      <label for="description">Description <span class="optional">optional</span></label>
+      <textarea id="description" rows="3" maxlength="600"></textarea>
+    </div>
+
+    <div class="field-row">
+      <div class="field">
+        <label for="link">Link <span class="optional">optional</span></label>
+        <input id="link" type="url" placeholder="https://" />
+      </div>
+      <div class="field">
+        <label for="email">Email <span class="optional">not shown publicly</span></label>
+        <input id="email" type="email" />
+      </div>
+    </div>
+
+    <p class="form-error" id="formError" role="alert" hidden></p>
+
+    <div class="dialog-actions">
+      <button type="button" class="btn-secondary" id="cancelBtn">Cancel</button>
+      <button type="submit" class="btn-primary">Add to the map</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog class="dialog dialog-narrow" id="artifactDialog" aria-labelledby="artifactTitle">
+  <form class="form" id="artifactForm" novalidate>
+    <header class="dialog-head">
+      <div>
+        <p class="kicker">Shared in real time</p>
+        <h2 id="artifactTitle">What bolder future is emerging?</h2>
+        <p class="artifact-for" id="artifactFor"></p>
+      </div>
+      <button type="button" class="dialog-close" id="artifactClose" aria-label="Close">&times;</button>
+    </header>
+
+    <fieldset class="kind-picker">
+      <legend>What are you sharing?</legend>
+      <div class="chip-grid artifact-kind-row" id="artifactKinds">
+        <label class="chip"><input type="radio" name="artifactKind" value="idea" checked /><span>Idea</span></label>
+        <label class="chip"><input type="radio" name="artifactKind" value="art" /><span>Art piece</span></label>
+        <label class="chip"><input type="radio" name="artifactKind" value="theme" /><span>Theme</span></label>
+      </div>
+    </fieldset>
+
+    <div class="field">
+      <label for="artifactText">Describe it <span class="optional">optional if you add an image</span></label>
+      <textarea id="artifactText" rows="3" maxlength="400" placeholder="A phrase that stuck, an idea, a theme that emerged..."></textarea>
+    </div>
+
+    <div class="field">
+      <label for="artifactImage">Image <span class="optional">optional</span></label>
+      <input id="artifactImage" type="file" accept="image/*" />
+      <div class="image-preview" id="artifactPreview" hidden>
+        <img id="artifactPreviewImg" alt="Preview of the image you are sharing" />
+        <button type="button" class="btn-secondary" id="artifactImageClear">Remove</button>
+      </div>
+      <p class="field-hint">A photo or drawing. Large images are shrunk automatically.</p>
+    </div>
+
+    <div class="field-row artifact-row">
+      <div class="field">
+        <label for="artifactLink">Link <span class="optional">optional</span></label>
+        <input id="artifactLink" type="url" placeholder="https://" />
+      </div>
+      <div class="field">
+        <label for="artifactAuthor">Your name <span class="optional">optional</span></label>
+        <input id="artifactAuthor" maxlength="60" />
+      </div>
+    </div>
+
+    <p class="form-error" id="artifactError" role="alert" hidden></p>
+
+    <div class="dialog-actions">
+      <button type="button" class="btn-secondary" id="artifactCancel">Cancel</button>
+      <button type="submit" class="btn-primary">Share on the map</button>
+    </div>
+  </form>
+</dialog>
+
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+<script src="vendor/maplibre-gl.js"></script>
+<script src="venues.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

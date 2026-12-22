@@ -1,0 +1,9 @@
+{
+  "name": "satellite-screenings",
+  "private": true,
+  "type": "module",
+  "description": "Satellite Screenings — Building Bolder Futures (GatherRhiza Labs x A Bolder Vision)",
+  "dependencies": {
+    "@netlify/blobs": "^8.1.0"
+  }
+}
